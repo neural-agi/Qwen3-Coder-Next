@@ -77,12 +77,13 @@ class BudgetManager:
         omissions: list[str] = []
         for claim in summary.claims:
             rendered = self._render_claim(claim)
-            cost = estimate_tokens(rendered)
-            if used + cost <= available:
+            candidate_summary = "\n".join((required, *(self._render_claim(item) for item in (*accepted, claim))))
+            candidate_cost = estimate_tokens(candidate_summary)
+            if candidate_cost <= available:
                 accepted.append(claim)
-                used += cost
+                used = candidate_cost
             else:
-                omissions.append(f"{claim.source_id}: {_REASON_RESERVED_HEADROOM if used + cost > available else _REASON_OVER_BUDGET}")
+                omissions.append(f"{claim.source_id}: {_REASON_RESERVED_HEADROOM if candidate_cost > available else _REASON_OVER_BUDGET}")
         rendered_summary = "\n".join((required, *(self._render_claim(claim) for claim in accepted)))
         report = BudgetReport(effective_budget, used, reserved_budget, tuple(sorted({claim.source_id for claim in summary.claims if claim not in accepted})), tuple(sorted(set(omissions))))
         return BudgetResult(tuple(accepted), rendered_summary, tuple(omissions), report, True)

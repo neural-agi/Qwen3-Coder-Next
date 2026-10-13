@@ -4,7 +4,12 @@ version = "0.1.0"
 description = "Foundation repository skeleton for Qwen3-Coder-Next."
 readme = "README.md"
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "langgraph==1.2.14",
+    "langgraph-checkpoint-sqlite==3.1.1",
+    "qdrant-client==1.15.1",
+    "sentence-transformers==5.1.2",
+]
 
 [build-system]
 requires = ["hatchling"]

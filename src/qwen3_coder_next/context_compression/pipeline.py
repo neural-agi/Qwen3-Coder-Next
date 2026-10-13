@@ -70,15 +70,34 @@ class ContextCompressionPipeline:
         if not candidates:
             self._emit("failure", reason="no_valid_ranked_evidence")
             return self._result("failure", failure_reason="no_valid_ranked_evidence", fallback_activated=fallback_activated)
-        summary = self._summarizer.summarize(request, candidates, config)
+        try:
+            summary = self._summarizer.summarize(request, candidates, config)
+        except Exception as exc:
+            self._emit("failure", stage="summary", reason=type(exc).__name__)
+            raise
         self._emit("summary", claims=len(summary.claims), omissions=len(summary.omissions), budget_exceeded=summary.budget_exceeded)
-        budget = self._budget.apply(request, summary, request.token_budget, reserved_budget, config)
+        if not summary.claims:
+            self._emit("failure", reason="no_eligible_claims", omissions=len(summary.omissions))
+            return self._result("failure", failure_reason="no_eligible_claims", fallback_activated=fallback_activated)
+        try:
+            budget = self._budget.apply(request, summary, request.token_budget, reserved_budget, config)
+        except Exception as exc:
+            self._emit("failure", stage="budget", reason=type(exc).__name__)
+            raise
         self._emit("budget", used=budget.report.used_budget, dropped=len(budget.report.dropped_sources), feasible=budget.feasible)
         if not budget.feasible:
             self._emit("failure", reason="budget_infeasible", dropped=len(budget.report.dropped_sources))
             return self._result("infeasible", failure_reason="budget_infeasible", fallback_activated=fallback_activated)
-        package = self._packager.package(request, summary, budget, candidates, plan, config)
-        self._cache.put(key, package, budget.report, config)
+        try:
+            package = self._packager.package(request, summary, budget, candidates, plan, config)
+        except Exception as exc:
+            self._emit("failure", stage="package", reason=type(exc).__name__)
+            raise
+        try:
+            self._cache.put(key, package, budget.report, config)
+        except Exception as exc:
+            self._emit("failure", stage="cache", reason=type(exc).__name__)
+            raise
         self._emit("package", selected=len(package.selected_chunks), provenance=len(package.provenance_map))
         return self._result("success", package, fallback_activated=fallback_activated)
 

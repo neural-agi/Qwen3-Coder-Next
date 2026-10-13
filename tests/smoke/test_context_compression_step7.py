@@ -45,12 +45,12 @@ class ContextCompressionStep7Tests(unittest.TestCase):
     def test_cache_hits_misses_and_invalid_entries_are_distinct(self):
         key = context_cache_key(self.request, self.plan, self.config, "extractive-default-v1", 5)
         cache = ContextPackageCache()
-        self.assertEqual(cache.get(key).status, "miss")
+        self.assertEqual(cache.get(key, self.config).status, "miss")
         package = ContextPackager().package(self.request, EvidenceSummarizer().summarize(self.request, self.evidence, self.config), self.budget, self.evidence, self.plan, self.config)
-        cache.put(key, package, self.budget.report)
-        self.assertEqual(cache.get(key).status, "hit")
+        cache.put(key, package, self.budget.report, self.config)
+        self.assertEqual(cache.get(key, self.config).status, "hit")
         cache._entries[key]["payload"] = {"broken": True}
-        self.assertEqual(cache.get(key).status, "invalid")
+        self.assertEqual(cache.get(key, self.config).status, "invalid")
 
     def test_cache_key_changes_for_fingerprint_policy_and_budget(self):
         base = context_cache_key(self.request, self.plan, self.config, "v1", 5, self.evidence)
@@ -60,6 +60,17 @@ class ContextCompressionStep7Tests(unittest.TestCase):
         self.assertNotEqual(base, context_cache_key(self.request, self.plan, self.config, "v1", 6))
         changed = EvidenceChunk("repo", "src/app.py", "changed", 1, 1, ("snapshot-1",), 1, "2026-01-01T00:00:00Z", .9)
         self.assertNotEqual(base, context_cache_key(self.request, self.plan, self.config, "v1", 5, (changed,)))
+
+    def test_cache_lookup_validates_stored_reserved_budget(self):
+        key = context_cache_key(self.request, self.plan, self.config, "v1", 4, self.evidence)
+        cache = ContextPackageCache()
+        package = ContextPackager().package(self.request, EvidenceSummarizer().summarize(self.request, self.evidence, self.config), self.budget, self.evidence, self.plan, self.config)
+        cache.put(key, package, self.budget.report, self.config)
+        self.assertEqual(cache.get(key, self.config).status, "hit")
+        cache._entries[key]["budget_report"] = {"requested_budget": 100, "used_budget": package.budget_used, "reserved_budget": 100, "dropped_sources": [], "reason_codes": [], "schema_version": 1}
+        self.assertEqual(cache.get(key, self.config).status, "invalid")
+        del cache._entries[key]["budget_report"]
+        self.assertEqual(cache.get(key, self.config).status, "invalid")
 
 
 if __name__ == "__main__":

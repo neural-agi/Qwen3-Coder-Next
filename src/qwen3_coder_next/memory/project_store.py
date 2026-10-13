@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from qwen3_coder_next.memory.exceptions import DuplicateMemoryError, MemoryNotFoundError
-from qwen3_coder_next.memory.schemas import ProjectDecision
+from qwen3_coder_next.memory.schemas import MemoryItem, ProjectDecision
 from qwen3_coder_next.memory.serialization import MalformedMemorySerializedDataError
 from qwen3_coder_next.memory.state import MemoryState
 
@@ -108,6 +108,19 @@ class ProjectMemoryStore:
             self._project_metadata[project_id] = _normalize_metadata(metadata)
         else:
             self._project_metadata.setdefault(project_id, {})
+        self._save_to_disk()
+        return evolved_state
+
+    def append_memory_item(self, project_id: str, memory_item: MemoryItem) -> MemoryState:
+        """Append a project-scoped memory item using immutable state evolution."""
+
+        self._ensure_project_identifier(project_id)
+        if not isinstance(memory_item, MemoryItem):
+            raise ValueError("memory_item must be a MemoryItem instance.")
+        current_state = self._project_states.get(project_id, MemoryState(state_id=project_id))
+        evolved_state = current_state.append_memory_item(memory_item)
+        self._project_states[project_id] = evolved_state
+        self._project_metadata.setdefault(project_id, {})
         self._save_to_disk()
         return evolved_state
 

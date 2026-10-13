@@ -42,6 +42,8 @@ class SummaryClaim:
     location: str
     retrieval_timestamp: str
     confidence: float
+    confidence_method_id: str = "evidence-support-v1"
+    supporting_refs: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
         for name in ("text", "source_id", "location", "retrieval_timestamp"):
@@ -52,6 +54,24 @@ class SummaryClaim:
         if not isinstance(self.confidence, (int, float)) or isinstance(self.confidence, bool) or not 0 <= self.confidence <= 1:
             raise ValueError("confidence must be between 0 and 1.")
         object.__setattr__(self, "confidence", float(self.confidence))
+        if not isinstance(self.confidence_method_id, str) or not self.confidence_method_id.strip():
+            raise ValueError("confidence_method_id must be non-empty text.")
+        object.__setattr__(self, "confidence_method_id", self.confidence_method_id.strip())
+        refs = tuple(sorted(set(self.supporting_refs or ((self.source_id, self.location),))))
+        if any(not isinstance(ref, tuple) or len(ref) != 2 or any(not isinstance(value, str) or not value.strip() for value in ref) for ref in refs):
+            raise ValueError("supporting_refs must contain source/location pairs.")
+        object.__setattr__(self, "supporting_refs", refs)
+
+    @classmethod
+    def from_evidence(cls, text: str, evidence: Iterable[EvidenceChunk]) -> "SummaryClaim":
+        values = tuple(evidence)
+        if not values or any(not isinstance(item, EvidenceChunk) for item in values):
+            raise ValueError("evidence must contain at least one EvidenceChunk.")
+        if any(item.confidence is None or item.confidence_method_id != "evidence-support-v1" or item.retrieval_timestamp is None for item in values):
+            raise ValueError("all supporting evidence must have eligible evidence-support-v1 confidence.")
+        ordered = tuple(sorted(values, key=lambda item: (item.source_id, item.location, item.excerpt)))
+        first = ordered[0]
+        return cls(text, first.source_id, first.location, first.retrieval_timestamp or "", min(item.confidence for item in ordered), "evidence-support-v1", tuple((item.source_id, item.location) for item in ordered))
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,13 +143,20 @@ class EvidenceSummarizer:
             lines = [line.strip() for line in chunk.excerpt.splitlines() if line.strip()]
             if not lines:
                 continue
-            if chunk.retrieval_timestamp is None or chunk.confidence is None:
-                raise ValueError("evidence lacks retrieval timestamp or confidence.")
+            if chunk.retrieval_timestamp is None:
+                omissions.append(f"{chunk.source_id}:{chunk.location}:confidence_unavailable")
+                continue
+            if any("unsupported-inference" in item or "unsupported_inference" in item for item in chunk.provenance):
+                omissions.append(f"{chunk.source_id}:{chunk.location}:unsupported_inference")
+                continue
+            if chunk.confidence is None or chunk.confidence_method_id != "evidence-support-v1":
+                omissions.append(f"{chunk.source_id}:{chunk.location}:confidence_unavailable")
+                continue
             selected = lines[0]
             actionable = [line for line in lines if _ACTIONABLE.search(line)]
             if policy.preserve_actionable and actionable:
                 selected = " ".join(dict.fromkeys((selected, *actionable)))
-            claim = SummaryClaim(selected, chunk.source_id, chunk.location, chunk.retrieval_timestamp, chunk.confidence)
+            claim = SummaryClaim(selected, chunk.source_id, chunk.location, chunk.retrieval_timestamp, chunk.confidence, chunk.confidence_method_id, ((chunk.source_id, chunk.location),))
             claims.append(claim)
             if len(highlights) < policy.highlight_limit:
                 highlights.append(f"{chunk.location}: {selected}")

@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Iterable, Protocol
 
 from qwen3_coder_next.context_compression.schemas import ContextRequest, EvidenceChunk
+from qwen3_coder_next.context_compression.metadata import policy_confidence, validate_confidence, validate_retrieval_timestamp
 from qwen3_coder_next.context_compression.source_resolver import SourcePlan, SourcePlanEntry
 from qwen3_coder_next.graph import GraphQuery, GraphStore, GraphTraversalService
 from qwen3_coder_next.memory import MemoryQuery, MemoryRetriever
@@ -47,8 +48,13 @@ class RepositorySnapshotAdapter:
         if not isinstance(snapshot, RepoSnapshot):
             raise ValueError("snapshot must be a RepoSnapshot.")
         self._snapshot = snapshot
-        self._retrieval_timestamp = retrieval_timestamp
-        self._confidence = confidence
+        if retrieval_timestamp is None:
+            raise ValueError("repository adapter requires an authoritative retrieval timestamp; snapshot creation time is not retrieval time.")
+        self._retrieval_timestamp = validate_retrieval_timestamp(retrieval_timestamp)
+        expected = policy_confidence("repository")
+        self._confidence = expected if confidence is None else validate_confidence(confidence, source_type="repository_snapshot")
+        if self._confidence != expected:
+            raise ValueError("repository confidence does not match evidence-support-v1 direct-fact policy.")
 
     def retrieve(self, request: ContextRequest, source: SourcePlanEntry) -> tuple[EvidenceChunk, ...]:
         self._validate_source(source)
@@ -57,7 +63,7 @@ class RepositorySnapshotAdapter:
         for summary in self._snapshot.summaries:
             if intent not in summary.summary.lower() and not any(seed.lower() in summary.target_path.lower() for seed in request.seed_sources):
                 continue
-            chunks.append(EvidenceChunk(source.source_id, summary.target_path, summary.summary, 1.0, 1.0, (source.fingerprint, self._snapshot.snapshot_id), retrieval_timestamp=self._retrieval_timestamp, confidence=self._confidence))
+            chunks.append(EvidenceChunk(source.source_id, summary.target_path, summary.summary, 1.0, 1.0, (source.fingerprint, self._snapshot.snapshot_id), retrieval_timestamp=self._retrieval_timestamp, confidence=self._confidence, confidence_method_id="evidence-support-v1" if self._confidence is not None else None))
         return tuple(chunks)
 
     def _validate_source(self, source: SourcePlanEntry) -> None:
@@ -78,16 +84,21 @@ class GraphTraversalAdapter:
         self._start_node = start_node
         self._query = query
         self._traversal = traversal or GraphTraversalService()
-        self._retrieval_timestamp = retrieval_timestamp
-        self._confidence = confidence
+        expected = policy_confidence("graph")
+        self._confidence = expected if confidence is None else validate_confidence(confidence, source_type="graph_snapshot")
+        if self._confidence != expected:
+            raise ValueError("graph confidence does not match evidence-support-v1 direct-fact policy.")
+        if not isinstance(retrieval_timestamp, str) or not retrieval_timestamp.strip():
+            raise ValueError("graph snapshot has no retrieval timestamp; an explicit source timestamp is required.")
+        self._retrieval_timestamp = validate_retrieval_timestamp(retrieval_timestamp)
 
     def retrieve(self, request: ContextRequest, source: SourcePlanEntry) -> tuple[EvidenceChunk, ...]:
         graph = self._store.load_current(self._repository_id)
         if source.fingerprint not in {graph.snapshot_id, graph.revision_id}:
             raise ValueError("graph source fingerprint does not match the published snapshot.")
         result = self._traversal.execute(graph, self._start_node, self._query)
-        chunks = [EvidenceChunk(source.source_id, node.file_path, node.qualified_name, 1.0, 1.0, (graph.snapshot_id, *node.provenance), retrieval_timestamp=self._retrieval_timestamp, confidence=self._confidence) for node in result.nodes]
-        chunks.extend(EvidenceChunk(source.source_id, edge.edge_id, f"{edge.kind.value}:{edge.from_node}->{edge.to_node}", edge.confidence, 1.0, (graph.snapshot_id, *edge.provenance), retrieval_timestamp=self._retrieval_timestamp, confidence=self._confidence) for edge in result.edges)
+        chunks = [EvidenceChunk(source.source_id, node.file_path, node.qualified_name, 1.0, 1.0, (graph.snapshot_id, *node.provenance), retrieval_timestamp=self._retrieval_timestamp, confidence=self._confidence, confidence_method_id="evidence-support-v1" if self._confidence is not None else None) for node in result.nodes]
+        chunks.extend(EvidenceChunk(source.source_id, edge.edge_id, f"{edge.kind.value}:{edge.from_node}->{edge.to_node}", edge.confidence, 1.0, (graph.snapshot_id, *edge.provenance), retrieval_timestamp=self._retrieval_timestamp, confidence=self._confidence, confidence_method_id="evidence-support-v1" if self._confidence is not None else None) for edge in result.edges)
         return tuple(chunks)
 
 
@@ -100,7 +111,7 @@ class MemoryRetrievalAdapter:
         self._retriever = retriever
         self._query = query
         self._options = dict(retrieval_options)
-        self._confidence = confidence
+        self._confidence = None if confidence is None else validate_confidence(confidence, source_type="memory")
 
     def retrieve(self, request: ContextRequest, source: SourcePlanEntry) -> tuple[EvidenceChunk, ...]:
         if source.fingerprint.strip() == "":
@@ -110,7 +121,11 @@ class MemoryRetrievalAdapter:
         for result in results:
             timestamp = result.item.timestamp.astimezone(UTC).isoformat()
             location = result.item.references[0] if result.item.references else result.item.memory_id
-            chunks.append(EvidenceChunk(source.source_id, location, result.item.content, result.score, 1.0, (source.fingerprint, result.item.memory_id, timestamp, result.retrieval_source), retrieval_timestamp=timestamp, confidence=self._confidence))
+            expected = policy_confidence("memory", memory_label=result.item.confidence)
+            if self._confidence is not None and expected != self._confidence:
+                raise ValueError("memory confidence does not match the source label policy.")
+            confidence = expected
+            chunks.append(EvidenceChunk(source.source_id, location, result.item.content, result.score, 1.0, (source.fingerprint, result.item.memory_id, timestamp, result.retrieval_source), retrieval_timestamp=timestamp, confidence=confidence, confidence_method_id="evidence-support-v1" if confidence is not None else None))
         return tuple(chunks)
 
 

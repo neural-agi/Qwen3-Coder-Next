@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Mapping
+import json
+import logging
+from typing import Mapping, Protocol
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,11 +24,26 @@ class CompressionTelemetryEvent:
         return {"event_type": self.event_type, "fields": {key: value for key, value in self.fields}}
 
 
+class TelemetrySink(Protocol):
+    def emit(self, event: CompressionTelemetryEvent) -> None: ...
+
+
+class LoggingTelemetrySink:
+    """Adapter to the repository's configured standard logging destination."""
+
+    def __init__(self, logger: logging.Logger | None = None) -> None:
+        self._logger = logger or logging.getLogger("qwen3_coder_next.context_compression")
+
+    def emit(self, event: CompressionTelemetryEvent) -> None:
+        self._logger.info("context_compression.%s %s", event.event_type, json.dumps(event.to_dict(), sort_keys=True, separators=(",", ":")))
+
+
 class CompressionTelemetry:
     """In-process recorder; no timestamps, excerpts, network, or external sink."""
 
-    def __init__(self) -> None:
+    def __init__(self, sink: TelemetrySink | None = None) -> None:
         self._events: list[CompressionTelemetryEvent] = []
+        self._sink = sink
 
     @property
     def events(self) -> tuple[CompressionTelemetryEvent, ...]:
@@ -39,7 +56,9 @@ class CompressionTelemetry:
         normalized = tuple((str(key), str(value)) for key, value in values.items())
         event = CompressionTelemetryEvent(event_type, normalized)
         self._events.append(event)
+        if self._sink is not None:
+            self._sink.emit(event)
         return event
 
 
-__all__ = ["CompressionTelemetry", "CompressionTelemetryEvent"]
+__all__ = ["CompressionTelemetry", "CompressionTelemetryEvent", "LoggingTelemetrySink", "TelemetrySink"]

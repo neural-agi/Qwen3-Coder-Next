@@ -5,6 +5,7 @@ import hashlib
 import json
 from dataclasses import dataclass, field
 from typing import Any, Mapping
+from qwen3_coder_next.context_compression.metadata import CONFIDENCE_METHOD_ID, validate_confidence, validate_retrieval_timestamp
 
 
 CONTEXT_COMPRESSION_SCHEMA_VERSION = 1
@@ -107,6 +108,7 @@ class EvidenceChunk:
     schema_version: int = CONTEXT_COMPRESSION_SCHEMA_VERSION
     retrieval_timestamp: str | None = None
     confidence: float | None = None
+    confidence_method_id: str | None = None
 
     def __post_init__(self) -> None:
         for name in ("source_id", "location", "excerpt"):
@@ -114,21 +116,27 @@ class EvidenceChunk:
         object.__setattr__(self, "score", _unit_float(self.score, "score"))
         object.__setattr__(self, "recency", _unit_float(self.recency, "recency"))
         object.__setattr__(self, "provenance", _texts(self.provenance, "provenance"))
-        if self.retrieval_timestamp is not None and (not isinstance(self.retrieval_timestamp, str) or not self.retrieval_timestamp.strip()):
-            raise ValueError("retrieval_timestamp must be non-empty text when provided.")
         if self.retrieval_timestamp is not None:
-            object.__setattr__(self, "retrieval_timestamp", self.retrieval_timestamp.strip())
+            object.__setattr__(self, "retrieval_timestamp", validate_retrieval_timestamp(self.retrieval_timestamp))
         if self.confidence is not None:
-            object.__setattr__(self, "confidence", _unit_float(self.confidence, "confidence"))
+            object.__setattr__(self, "confidence", validate_confidence(self.confidence, source_type=self.source_id))
+            method = self.confidence_method_id or "evidence-support-v1"
+            if not isinstance(method, str) or not method.strip():
+                raise ValueError("confidence_method_id must be non-empty text when confidence is provided.")
+            if method.strip() != CONFIDENCE_METHOD_ID:
+                raise ValueError("unsupported confidence method.")
+            object.__setattr__(self, "confidence_method_id", method.strip())
+        elif self.confidence_method_id is not None:
+            raise ValueError("confidence_method_id requires confidence.")
 
     def to_dict(self) -> dict[str, Any]:
-        return {"source_id": self.source_id, "location": self.location, "excerpt": self.excerpt, "score": self.score, "recency": self.recency, "provenance": list(self.provenance), "schema_version": self.schema_version, "retrieval_timestamp": self.retrieval_timestamp, "confidence": self.confidence}
+        return {"source_id": self.source_id, "location": self.location, "excerpt": self.excerpt, "score": self.score, "recency": self.recency, "provenance": list(self.provenance), "schema_version": self.schema_version, "retrieval_timestamp": self.retrieval_timestamp, "confidence": self.confidence, "confidence_method_id": self.confidence_method_id}
 
     @classmethod
     def from_dict(cls, payload: Mapping[str, Any]) -> "EvidenceChunk":
         if not isinstance(payload, Mapping):
             raise ValueError("evidence chunk payload must be a mapping.")
-        return cls(payload["source_id"], payload["location"], payload["excerpt"], payload["score"], payload["recency"], payload.get("provenance", ()), payload.get("schema_version", CONTEXT_COMPRESSION_SCHEMA_VERSION), payload.get("retrieval_timestamp"), payload.get("confidence"))
+        return cls(payload["source_id"], payload["location"], payload["excerpt"], payload["score"], payload["recency"], payload.get("provenance", ()), payload.get("schema_version", CONTEXT_COMPRESSION_SCHEMA_VERSION), payload.get("retrieval_timestamp"), payload.get("confidence"), payload.get("confidence_method_id", "evidence-support-v1") if payload.get("confidence") is not None else None)
 
 
 @dataclass(frozen=True, slots=True)

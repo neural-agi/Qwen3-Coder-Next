@@ -64,7 +64,7 @@ class EvidenceRanker:
             score = (_SCORE_WEIGHT * chunk.score) + (_RECENCY_WEIGHT * chunk.recency) + (_SOURCE_PRIORITY_WEIGHT * priority) + (_INTENT_MATCH_WEIGHT * match)
             if not isfinite(score):
                 raise ValueError("calculated evidence score is not finite.")
-            scored.append((score, EvidenceChunk(chunk.source_id, chunk.location, chunk.excerpt, score, chunk.recency, chunk.provenance, chunk.schema_version, chunk.retrieval_timestamp, chunk.confidence)))
+            scored.append((score, EvidenceChunk(chunk.source_id, chunk.location, chunk.excerpt, score, chunk.recency, chunk.provenance, chunk.schema_version, chunk.retrieval_timestamp, chunk.confidence, chunk.confidence_method_id)))
         scored.sort(key=lambda item: (-item[0], item[1].source_id, item[1].location, item[1].excerpt, item[1].provenance))
         return RankingResult(tuple(chunk for _, chunk in scored))
 
@@ -89,7 +89,7 @@ class EvidenceDeduplicator:
             provenance = tuple(sorted(set((*chunk.provenance, origin))))
             current = merged.get(key)
             if current is None:
-                merged[key] = EvidenceChunk(chunk.source_id, chunk.location, chunk.excerpt, chunk.score, chunk.recency, provenance, chunk.schema_version, chunk.retrieval_timestamp, chunk.confidence)
+                merged[key] = EvidenceChunk(chunk.source_id, chunk.location, chunk.excerpt, chunk.score, chunk.recency, provenance, chunk.schema_version, chunk.retrieval_timestamp, chunk.confidence, chunk.confidence_method_id)
                 continue
             merged[key] = EvidenceChunk(
                 min(current.source_id, chunk.source_id),
@@ -101,5 +101,6 @@ class EvidenceDeduplicator:
                 max(current.schema_version, chunk.schema_version),
                 current.retrieval_timestamp or chunk.retrieval_timestamp,
                 current.confidence if current.confidence is not None else chunk.confidence,
+                current.confidence_method_id or chunk.confidence_method_id,
             )
         return DeduplicationResult(tuple(sorted(merged.values(), key=lambda item: (item.source_id, item.location, item.excerpt))))

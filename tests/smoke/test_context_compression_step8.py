@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import Mock
 
 from qwen3_coder_next.context_compression import (
     CompressionTelemetry,
@@ -14,6 +15,7 @@ from qwen3_coder_next.context_compression import (
     ContextRehydrator,
     ContextPackageCache,
     BudgetReport,
+    LoggingTelemetrySink,
 )
 
 
@@ -47,6 +49,25 @@ class ContextCompressionStep8Tests(unittest.TestCase):
         self.assertNotIn("excerpt", first.events[0].to_dict())
         with self.assertRaises(ValueError):
             first.record("", {})
+
+    def test_logging_sink_receives_structured_event(self):
+        class Sink:
+            def __init__(self):
+                self.events = []
+            def emit(self, event):
+                self.events.append(event.to_dict())
+
+        sink = Sink()
+        recorder = CompressionTelemetry(sink)
+        recorder.record("budget", {"used": 4})
+        self.assertEqual(sink.events, [{"event_type": "budget", "fields": {"used": "4"}}])
+
+    def test_logging_sink_emits_without_source_content(self):
+        logger = Mock()
+        recorder = CompressionTelemetry(LoggingTelemetrySink(logger))
+        recorder.record("retrieval", {"candidates": 1})
+        logger.info.assert_called_once()
+        self.assertNotIn("Error", logger.info.call_args.args)
 
     def test_pipeline_runs_stages_cache_and_emits_events(self):
         pipeline = ContextCompressionPipeline(__import__("qwen3_coder_next.context_compression", fromlist=["ContextRetriever"]).ContextRetriever((self.Adapter(),)))
@@ -83,6 +104,28 @@ class ContextCompressionStep8Tests(unittest.TestCase):
         report = BudgetReport(10, 9, 0)
         with self.assertRaises(ValueError):
             cache.put("k", package, report, CompressionConfig(8, .5, "extractive", .8, .5))
+
+    def test_cache_requires_active_configuration(self):
+        cache = ContextPackageCache()
+        package = __import__("qwen3_coder_next.context_compression", fromlist=["ContextPackage"]).ContextPackage("p", "t")
+        report = BudgetReport(1, 0, 0)
+        with self.assertRaises(TypeError):
+            cache.put("k", package, report)  # type: ignore[call-arg]
+        with self.assertRaises(TypeError):
+            cache.get("k")  # type: ignore[call-arg]
+
+    def test_unexpected_stage_failure_emits_terminal_telemetry_and_preserves_error(self):
+        class FailingSummarizer:
+            def summarize(self, request, chunks, config):
+                raise RuntimeError("test failure")
+
+        recorder = CompressionTelemetry()
+        from qwen3_coder_next.context_compression import ContextRetriever
+        pipeline = ContextCompressionPipeline(ContextRetriever((self.Adapter(),)), summarizer=FailingSummarizer(), telemetry=recorder)
+        raw = {"task_id": "task", "agent_role": "planner", "intent": "inspect failure", "token_budget": 100, "seed_sources": ("repo",), "freshness_window": 0}
+        with self.assertRaises(RuntimeError):
+            pipeline.run(raw, (SourceSpec("repo", "fixture", "snapshot-1"),), CompressionConfig(100, .5, "extractive", .8, .5))
+        self.assertIn({"stage": "summary", "reason": "RuntimeError"}, [event.to_dict()["fields"] for event in recorder.events if event.event_type == "failure"])
 
     def test_rehydration_requires_matching_source_fingerprint(self):
         from qwen3_coder_next.context_compression import ContextPackager, BudgetManager, EvidenceSummarizer, SourcePlan, SourcePlanEntry, ContextRequest

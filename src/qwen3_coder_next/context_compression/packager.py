@@ -40,7 +40,7 @@ class ContextPackager:
         accepted = tuple(budget.accepted_claims)
         selected: list[EvidenceChunk] = []
         for claim in accepted:
-            matches = [chunk for chunk in chunks if chunk.source_id == claim.source_id and chunk.location == claim.location and claim.text in chunk.excerpt and chunk.retrieval_timestamp == claim.retrieval_timestamp and chunk.confidence == claim.confidence]
+            matches = [chunk for chunk in chunks if chunk.source_id == claim.source_id and chunk.location == claim.location and claim.text in chunk.excerpt and chunk.retrieval_timestamp == claim.retrieval_timestamp and chunk.confidence == claim.confidence and chunk.confidence_method_id == claim.confidence_method_id]
             if len(matches) != 1:
                 raise ValueError("accepted claim lacks unique source provenance.")
             selected.append(matches[0])
@@ -52,12 +52,18 @@ class ContextPackager:
             raise ValueError("budget result exceeds its hard ceiling.")
         provenance = tuple((chunk.source_id, (chunk.location,)) for chunk in sorted(selected, key=lambda item: (item.source_id, item.location, item.excerpt)))
         source_fingerprints = tuple(entry.fingerprint for entry in source_plan.entries)
-        evidence_identity = hashlib.sha256(json.dumps([chunk.to_dict() for chunk in selected], sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")).hexdigest()
+        evidence_identity = hashlib.sha256(json.dumps([self._stable_chunk_payload(chunk) for chunk in selected], sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")).hexdigest()
         policy = f"{summary.policy_version}:{compression_config_fingerprint(config)}:reserved={budget.report.reserved_budget}:evidence={evidence_identity}"
         package_id = canonical_package_id(request.task_id, context_request_fingerprint(request), source_fingerprints, policy)
         omissions = tuple(sorted(set((*summary.omissions, *budget.omissions))))
         coverage = tuple(sorted({f"included:{chunk.source_id}:{chunk.location}" for chunk in selected} | {f"omitted:{item}" for item in omissions}))
         return ContextPackage(package_id, request.task_id, tuple(selected), budget.rendered_summary, budget.report.used_budget, omissions, dict(provenance), coverage_notes=coverage)
+
+    @staticmethod
+    def _stable_chunk_payload(chunk: EvidenceChunk) -> dict[str, object]:
+        volatile = {"retrieval_timestamp", "retrieval_id"}
+        stable_provenance = tuple(item for item in chunk.provenance if not item.startswith("retrieval:") and "T" not in item)
+        return {"source_id": chunk.source_id, "location": chunk.location, "excerpt": chunk.excerpt, "score": chunk.score, "recency": chunk.recency, "provenance": stable_provenance, "schema_version": chunk.schema_version, "confidence": chunk.confidence, "confidence_method_id": chunk.confidence_method_id}
 
     @staticmethod
     def _validate_evidence(evidence: object) -> tuple[EvidenceChunk, ...]:
@@ -93,7 +99,7 @@ def context_cache_key(request: ContextRequest, source_plan: SourcePlan, config: 
         "config": compression_config_fingerprint(config),
         "policy_version": policy_version.strip(),
         "reserved_budget": reserved_budget,
-        "evidence": [chunk.to_dict() for chunk in sorted(evidence_values, key=lambda item: (item.source_id, item.location, item.excerpt, item.provenance))],
+        "evidence": [ContextPackager._stable_chunk_payload(chunk) for chunk in sorted(evidence_values, key=lambda item: (item.source_id, item.location, item.excerpt, item.provenance))],
     }
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
     return "context-cache:" + hashlib.sha256(encoded).hexdigest()
