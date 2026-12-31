@@ -13,8 +13,8 @@
 <br/>
 
 [![Status](https://img.shields.io/badge/status-early%20development-yellow?style=for-the-badge)](https://github.com/neural-agi/Qwen3-coder-next)
-[![Tests](https://img.shields.io/badge/tests-371%20passing-brightgreen?style=for-the-badge)](https://github.com/neural-agi/Qwen3-coder-next/tree/main/tests)
-[![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
+[![Tests](https://img.shields.io/badge/recorded%20tests-408%20passed%20%2F%203%20skipped-brightgreen?style=for-the-badge)](https://github.com/neural-agi/Qwen3-coder-next/tree/main/tests)
+[![Python](https://img.shields.io/badge/python-3.13%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
 [![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)](LICENSE)
 [![uv](https://img.shields.io/badge/package%20manager-uv-purple?style=for-the-badge)](https://github.com/astral-sh/uv)
 
@@ -58,10 +58,14 @@ This project is under active development, built incrementally with a completed-l
 - Code Knowledge Graph — Part 10 Steps 1-8 complete
 
 **Current focus:**
-- Agent Core
-- Execution Layer
-- Repository Intelligence and Graph integration into runtime workflows
-- Evaluation Layer integration
+- Part 12 Multi-Agent Coordination: Phase 1 contracts and event replay implemented.
+- Next: task registry, leases, and dependency tracking.
+- Part 11 Context Compression includes persistence, concrete rehydration, the frozen
+  `evidence-support-v1` confidence policy, deterministic identity, LangGraph/SQLite
+  checkpointing, structured logging, and the Qdrant local backend.
+- Part 11 release acceptance remains NO-GO: pinned embedding-model validation is
+  incomplete because model weights were unavailable. End-to-end agent workflows
+  remain unfinished.
 
 ---
 
@@ -139,7 +143,9 @@ flowchart TD
 | **Failure Recovery** | Failure classification, strategy selection, bounded execution, checkpoint/rollback, ledger/metrics, scenario tests | ✅ |
 | **Repository Intelligence** | Scanning, classification, dependency hints, summaries, persistence, incremental refresh, queries, fixture integration | ✅ |
 | **Code Knowledge Graph** | Graph contracts, parser adapters, relation normalization, storage, traversal, invalidation, export | ✅ |
-| **Memory** | Runtime-owned persistent context and working-memory infrastructure | 🚧 Integration pending |
+| **Memory** | Working memory and session/project persistence, including context packages | Implemented subsystem; agent workflow integration pending |
+| **Context Compression** | Retrieval, ranking, extraction, budgets, provenance, cache, persistence, LangGraph/SQLite, Qdrant local backend | Implemented; pinned-model validation blocked |
+| **Coordination** | Versioned contracts, append-only in-process history, deterministic replay | Part 12 Phase 1 implemented |
 | **Agent Core** | End-to-end task execution and runtime wiring across the completed layers | 🚧 Active |
 
 ---
@@ -254,6 +260,8 @@ You: "Refactor the auth module to use the new session interface."
 
 ## 📦 Installation
 
+Requires Python 3.13+.
+
 ```bash
 git clone https://github.com/neural-agi/Qwen3-coder-next.git
 cd Qwen3-coder-next
@@ -270,7 +278,22 @@ The fastest way to verify the foundation is solid while Agent Core is being buil
 uv run python -m unittest discover -s tests -v
 ```
 
-**371 tests. Zero failures.**
+**Historical full-suite validation: 411 tests run, 408 passed, 3 skipped, zero failures.**
+This is the last recorded result, not a fresh run for this documentation update.
+
+Repository and graph retrieval adapters require explicit, validated retrieval
+timestamps supplied by the retrieval caller. Snapshot creation/publication time
+is not retrieval time. Confidence uses deterministic engineering evidence-support
+scores, not calibrated probabilities or vector similarity scores.
+
+Approved ADR-05 p95 targets are 2 seconds for compression of 10,000 already
+retrieved chunks, 50 milliseconds for warm cache requests, and 5 seconds for a
+5,000-file repository fixture. Historical output recorded a 10,000-chunk ranking
+measurement of 0.1530 seconds and a warm-cache measurement of 0.0001129 seconds
+(30 runs each). The ranking measurement alone does not verify the full compression
+target. The 5,000-file test is opt-in; no numeric result is recorded in the
+[integration decision record](documents/decisions/part11_integration_decisions.md).
+Embedding and remote Qdrant latency are separate from these local measurements.
 
 | Test Tier | Coverage |
 |---|---|
@@ -356,9 +379,9 @@ Qwen-3-Coder-Next/
 | Code Knowledge Graph | Graph contracts, parsing, normalization, storage, traversal, invalidation, export, Repository Intelligence integration | ✅ Steps 1-8 |
 | **Agent Core** | **Runtime integration, real task execution, CLI** | **🚧 Active** |
 | Execution Layer | Controlled execution pipeline and autonomous task execution | 🚧 In Progress |
-| Memory Layer | Persistent context, session memory, cross-task recall | 🚧 Integration pending |
+| Memory Layer | Working memory, session/project stores, context-package persistence | Implemented subsystem; end-to-end integration pending |
 | Autonomous Workflows | End-to-end task execution with human approval gates | 📋 Planned |
-| Multi-Agent Architecture | Coordination, specialization, parallel execution | 📋 Planned |
+| Multi-Agent Architecture | Coordination contracts and event replay | Part 12 Phase 1 implemented; registry, leases, dependencies next |
 
 The full 15-part roadmap is documented in `Roadmap and Module wise expansion/`.
 
@@ -402,11 +425,16 @@ Read **[CONTRIBUTING.md](CONTRIBUTING.md)** for full setup instructions, coding 
 
 > Most agent projects ship a capable-looking agent first and try to add reliability later. The result is an autonomous system that's hard to trust, hard to debug, and hard to extend — because the foundation wasn't built for those properties.
 
-Qwen3CoderNext takes the opposite path: **deterministic, testable infrastructure first.** Every subsystem is validated before the next layer is added. Every layer is completed, validated, and frozen before higher-level systems are allowed to depend on it.
+Qwen3CoderNext uses **deterministic, testable infrastructure first.** Subsystem
+contracts and validation status are tracked separately from release acceptance.
+Independent coordination work can proceed while pinned-model artifact verification
+remains blocked.
 
 The long-term target is a fully autonomous, multi-agent development platform — repository understanding, persistent memory, multi-model collaboration, human approval gates — that never asks you to give up visibility into what it's doing or where your code lives.
 
-**371 automated tests. Deterministic infrastructure. Failure Recovery Steps 1-9 complete; Repository Intelligence Steps 1-9, Part 10 Steps 1-8, and Part 11 Steps 1-8 context compression boundaries are implemented.**
+**Historical validation: 411 tests run, 408 passed, 3 skipped, zero failures.
+Part 11 subsystem implementation is present with pinned-model validation blocked;
+Part 12 Phase 1 is implemented. Full agent workflows remain in development.**
 
 ---
 

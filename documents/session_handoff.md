@@ -36,7 +36,9 @@ The goal is to build a modular agent runtime capable of:
 * Recovering from failures
 * Running autonomous software engineering workflows
 
-Current development is focused exclusively on building a clean, testable foundation before any advanced agent capabilities are introduced.
+Current development is Part 12 coordination: Phase 1 contracts and event replay are
+implemented; task registry, leases, and dependency tracking are next. Complete
+end-to-end agent workflows remain unfinished.
 
 ---
 
@@ -59,11 +61,43 @@ Rules that must be followed:
 
 ## Current Phase
 
-Part 8: Failure Recovery
+Part 12: Multi-Agent Coordination
 
-Status: Steps 1-9 complete
+Status: Phase 1 implemented. Next: task registry, leases, and dependency tracking.
 
-Current validation: 371 tests passing
+Historical full-suite validation: 411 tests run, 408 passed, 3 skipped, zero failures.
+No test suite was rerun for this documentation update.
+
+Part 11 includes the deterministic compression pipeline, frozen
+`evidence-support-v1` confidence policy, identity/cache behavior, concrete repository,
+graph and memory rehydration, session/project package persistence, LangGraph/SQLite
+checkpoint integration, metadata-only structured logging, and the Qdrant local backend.
+Memory persistence remains separate from LangGraph execution checkpoints.
+
+Part 11 remains NO-GO for full release acceptance: actual inference with
+`Qwen/Qwen3-Embedding-0.6B` revision
+`97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3` has not been verified because
+model weights were unavailable. Local Qdrant backend tests do not replace that test.
+
+Repository and graph adapters require explicit validated retrieval timestamps from
+the retrieval caller; snapshot creation/publication time is not retrieval time.
+Confidence scores describe deterministic engineering evidence support, not calibrated
+probabilities, ranking scores, or graph-edge weights.
+
+Approved ADR-05 p95 targets: 2 seconds for 10,000 retrieved chunks, 50 milliseconds
+for warm-cache requests, and 5 seconds for a 5,000-file fixture. Historical output
+records a 0.1530-second ranking measurement and a 0.0001129-second warm-cache
+measurement (30 runs each). Ranking alone does not establish the compression target.
+The repository benchmark is opt-in; no numeric result for it is recorded in the
+integration decision record. Embedding and remote Qdrant latency remain separate.
+
+Read `documents/coordination.md` for Phase 1 semantics and
+`documents/decisions/part11_integration_decisions.md` for integration history.
+Use its later authorized-implementation evidence; earlier investigation sections
+still describe historical infrastructure absence. The coordination log is currently
+in-process, and replay coverage includes history containing the snapshot anchor.
+Durable event storage and a standalone snapshot-tail lifecycle are not established
+by that coverage. Coordination checkpoints must not replace the future event log.
 
 Part 6 provides typed test/review reports, deterministic command execution and normalization,
 review findings, gate decisions, feedback bundles, and immutable quality artifacts.
@@ -75,8 +109,8 @@ and benchmark metrics without repository mutation or model execution.
 Part 8 currently provides the versioned failure taxonomy/contracts, normalized failure ingress,
 and read-only evidence capture. Deterministic rule-based classification and bounded strategy
 selection, bounded recovery execution, the injected checkpoint/rollback boundary, terminal
-ledger/metrics recording, and scenario/chaos/replay coverage are now complete; later roadmap
-parts are not started.
+ledger/metrics recording, and scenario/chaos/replay coverage are complete. Parts 9-11
+subsystems and Part 12 Phase 1 are also implemented within their documented boundaries.
 
 ---
 
@@ -641,7 +675,8 @@ Implemented:
 * Gateway exceptions
 * Gateway smoke tests
 
-No real model integrations exist yet.
+The task-model gateway still has a stub path; Part 11 separately implements a lazy
+pinned Sentence Transformers embedding provider whose actual model output is unverified.
 
 ### Step 7
 
@@ -706,7 +741,8 @@ Executor currently:
 * Calls orchestration shell
 * Returns execution result
 
-No real planning or execution logic exists yet.
+Planning and controlled tooling are implemented as subsystems; this historical
+execution skeleton does not establish a complete autonomous agent workflow.
 
 ---
 
@@ -759,24 +795,26 @@ Executor
 
 ## Current Test Status
 
-Latest successful run:
+Last recorded full-suite run (historical; not rerun for this documentation update):
 
 ```bash
-uv run python -m unittest discover -s tests -v
+uv run --no-sync python -m unittest discover -s tests -q
 ```
 
 Result:
 
 ```text
-205 passing
-0 failing
+411 tests run
+408 passed
+3 skipped
+0 failures
 ```
 
 Repository State:
 
 ```text
-Healthy
-Part 4 Step 9 complete
+Part 12 Phase 1 implemented
+Part 11 pinned-model verification blocked
 ```
 
 ---
@@ -796,34 +834,22 @@ Input  -> ModelGateway
 Output -> Fixed ModelResponse
 ```
 
-No inference.
-
-No API calls.
-
-No external providers.
+This describes the stub task-model adapter only. Part 11 provides Qdrant and a lazy
+local embedding provider; pinned-model execution and production service deployment
+are not verified. No external telemetry/dashboard destination is configured.
 
 ---
 
 ## What Does NOT Exist Yet
 
-The following systems are intentionally not implemented:
+The following remain outside the implemented subsystem boundaries:
 
-* Planning engine
-* Memory system
-* Vector database
-* Tool system
-* Repository intelligence
-* Code indexing
-* Evaluation system
-* Reflection system
-* Recovery system
-* Multi-agent system
-* Autonomous workflows
-* Real LLM integrations
-* OpenAI adapter
-* Anthropic adapter
-* Qwen adapter
-* Gemini adapter
+* Part 12 task registry, leases, and dependency scheduling (next phase).
+* Routing, arbitration, and coordination LangGraph integration.
+* Durable coordination event storage and complete multi-agent workflows.
+* Complete autonomous task execution through production model providers.
+* Verified pinned embedding-model inference and production Qdrant deployment.
+* External telemetry exporter/dashboard delivery.
 
 ---
 
@@ -853,7 +879,7 @@ before making architectural changes.
 Current target:
 
 ```text
-Part 12 Multi-Agent Coordination
+Part 12: task registry, leases, and dependency tracking
 ```
 
 ---
@@ -879,7 +905,7 @@ Qwen3-Coder-Next/
 
 ---
 
-## Last Known Healthy State
+## Historical Foundation Milestone (superseded by Current Phase above)
 
 Date: 2026-07-20
 
@@ -901,7 +927,7 @@ Completed Foundation Steps:
 Test Status:
 
 ```text
-205 passing
+205 passing at this historical milestone only
 0 failing
 ```
 

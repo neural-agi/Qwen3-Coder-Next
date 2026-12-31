@@ -12,15 +12,15 @@ It serves as the primary reference for determining the current state of developm
 
 Phase:
 
-Part 8 Failure Recovery
+Part 12 Multi-Agent Coordination
 
 Current Step:
 
-Part 11 Step 8 Telemetry, Regression Tests, and Fallback Behavior
+Phase 1 implemented: shared coordination contracts and deterministic event replay.
 
 Next Step:
 
-Part 12 Multi-Agent Coordination
+Task registry, leases, and dependency tracking.
 
 Repository State:
 
@@ -28,11 +28,11 @@ Working
 
 Latest Validation:
 
-All tests passing
+Historical full-suite validation; no test suite was rerun for this documentation update.
 
 Current Test Count:
 
-371 Passing
+411 tests run: 408 passed, 3 skipped, zero failures.
 
 ## Part 8 - Failure Recovery
 
@@ -91,13 +91,13 @@ and repository identity/provenance propagation.
 
 ## Part 11 - Context Compression
 
-Status: Steps 1-8 complete
+Status: subsystem implemented; full Part 11 release acceptance remains NO-GO pending pinned-model validation.
 
 Added immutable, versioned contracts for context requests, evidence chunks, context packages,
 budget reports, and compression configuration. Canonical JSON-based SHA-256 fingerprints are
 provided for requests and configurations, with a package identity helper that accepts task,
 request, source, and policy inputs. Retrieval, ranking, summarization, budget enforcement,
-provenance assembly, and caching remain future steps.
+provenance assembly, and caching are implemented through the public pipeline.
 
 Step 2 adds deterministic `ContextRequestNormalizer` support for canonical requests and existing
 `TaskRequest` values, plus metadata-only `SourceResolver` plans. `SourceSpec`, `SourcePlanEntry`,
@@ -107,8 +107,8 @@ unavailable outcomes without accessing stores or retrieving evidence.
 Step 3 adds deterministic retrieval adapters for repository summaries and published graph queries,
 plus a memory adapter over the existing `MemoryRetriever`. Retrieval returns validated
 `EvidenceChunk` values with source fingerprints and provenance, while unavailable, stale,
-unsupported, and failed sources remain explicit. Qdrant has no configured connector and remains
-unsupported without fabricated retrieval.
+unsupported, and failed sources remain explicit. Qdrant retrieval/indexing and persistent local
+backend tests are implemented; actual pinned-model inference remains unverified.
 
 Step 4 adds deterministic evidence ranking over supported score, recency, source-priority, and
 intent-overlap signals. Exact location/excerpt duplicates are merged with stable provenance
@@ -120,7 +120,7 @@ role-policy, claim, and result contracts. Claims retain source IDs and locations
 commands, paths, identifiers, and error details are preserved. Step 6 adds `BudgetManager`,
 which uses a conservative UTF-8-byte/4 token estimate, protects reserved headroom, trims claims
 in deterministic order, and reports dropped sources and infeasible required-content budgets.
-Final package assembly and cache writes remain future steps.
+Final package assembly and cache writes are implemented in Step 7.
 
 Step 7 adds deterministic `ContextPackager` and an in-process `ContextPackageCache`. Packaging
 validates budget compliance and claim rehydration against source IDs and locations, preserves
@@ -131,7 +131,8 @@ invalid entries; no filesystem or external cache persistence is introduced.
 Step 8 adds deterministic metadata-only `CompressionTelemetry` recording and a narrow
 `ContextFallback`. Fallback activates only when retrieval returned valid candidates and ranking
 produced an empty result; the selected candidate still must pass summarization, budget, and
-packaging validation. No external telemetry backend or LangGraph integration is configured.
+packaging validation. LangGraph/SQLite integration is implemented through thin wrappers around
+the independently callable pipeline. No external telemetry exporter/dashboard is configured.
 
 The Part 11 pipeline now wires normalization, source resolution, retrieval, ranking/deduplication,
 summarization, budget enforcement, packaging, and cache validation through
@@ -139,8 +140,43 @@ summarization, budget enforcement, packaging, and cache validation through
 available; standard adapters never fabricate missing confidence. Package identity includes selected
 evidence content, package coverage notes distinguish included evidence from omissions, cache
 acceptance enforces `CompressionConfig.max_tokens`, and `ContextRehydrator` validates source
-fingerprints before restoring provenance references. Step 8 telemetry is emitted by the pipeline
+fingerprints before restoring provenance references. Context-package persistence now uses the
+existing session/project memory stores with schema, budget, and source-fingerprint validation.
+Step 8 telemetry is emitted by the pipeline
 for retrieval, ranking, summary, budget, fallback, cache, package, and terminal-failure outcomes.
+Repository and graph adapters require explicit validated retrieval timestamps from the retrieval
+caller. Snapshot creation/publication timestamps are not retrieval timestamps. Cache entries
+retain validated budget reports, exact serialized-package golden coverage is present, and full
+pipeline repeated-request measurements are recorded. The frozen `evidence-support-v1` policy
+assigns engineering evidence-support scores rather than calibrated probabilities; missing or
+unsupported support is reported through omissions. Concrete repository, graph, and memory
+rehydration adapters validate source references and fingerprints.
+
+The approved ADR-05 p95 targets are 2 seconds for 10,000 already retrieved chunks,
+50 milliseconds for warm-cache requests, and 5 seconds for a 5,000-file fixture.
+Historical measurements recorded 0.1530 seconds for the 10,000-chunk ranking path
+and 0.0001129 seconds for warm-cache requests (30 runs each). Ranking-only evidence
+does not establish full compression latency. The 5,000-file benchmark is opt-in;
+the integration decision record contains no numeric result for it. Model embedding
+and remote Qdrant performance are separate and remain unverified here.
+
+The later authorized-implementation section of
+`documents/decisions/part11_integration_decisions.md` records verified persistent
+local Qdrant behavior and the unavailable model weights. Earlier investigation
+sections in that record describe historical blockers, not current feature absence.
+The pinned model is `Qwen/Qwen3-Embedding-0.6B` at revision
+`97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3`; its output has not been verified locally.
+
+## Part 12 - Coordination Phase 1
+
+Implemented immutable work-item, transition, merge, event, and snapshot contracts,
+deterministic event IDs, append-only in-process history, transition validation,
+duplicate/order rejection, and replay coverage. See `documents/coordination.md`.
+The current replay test supplies the history containing the snapshot anchor;
+a standalone event-tail lifecycle and durable production event storage are not
+established by that test. Next: task registry, leases, and dependency tracking.
+Routing, arbitration, coordination LangGraph integration, and end-to-end agent
+workflows remain later work.
 
 ## Part 6 - Testing & Review
 
@@ -1476,30 +1512,20 @@ Implemented Systems:
 
 ✓ Diff Generation
 
-Pending Systems:
-
-□ Local Tooling Implementation
-
-□ Repository Intelligence (Steps 2-9 pending; Step 1 contracts complete)
-
-□ Multi-Agent Systems
+The inventory above records earlier foundation milestones. Local Tooling,
+Repository Intelligence, and the Part 11 subsystem are implemented. Part 12
+Phase 1 is implemented; task registry, leases, and dependency tracking are next.
 
 ---
 
 # Known Limitations
 
-Current system intentionally does not include:
-
-* Real model inference
-* Advanced memory systems
-* Advanced planning systems
-* Advanced tool execution
-* Retrieval systems
-* Repository intelligence
-* Advanced evaluation systems
-* Multi-agent coordination
-
-The current implementation is a foundation layer only.
+Subsystem implementation does not establish a complete autonomous agent workflow.
+Pinned embedding-model execution remains unverified because weights were unavailable.
+Part 12 has no task registry, leases, dependency scheduling, routing, arbitration,
+or coordination LangGraph integration yet. External dashboard delivery and production
+Qdrant deployment are not verified. Session/project persistence and concrete retrieval
+and rehydration are implemented and must not be confused with these limitations.
 
 ---
 
@@ -1508,10 +1534,10 @@ The current implementation is a foundation layer only.
 Before making changes:
 
 1. Read README.md
-2. Read docs/vision.md
-3. Read docs/architecture.md
-4. Read docs/roadmap.md
-5. Read docs/progress.md
+2. Read documents/vision.md
+3. Read documents/architecture.md
+4. Read documents/roadmap.md
+5. Read documents/progress.md
 
 After reviewing those documents, continue from the next unfinished roadmap step.
 
